@@ -5,6 +5,7 @@ on:
     types: [opened, reopened, synchronize, ready_for_review]
 
 permissions:
+  actions: write
   contents: write
   pull-requests: write
 
@@ -14,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Merge pull request
+        id: merge
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -31,3 +33,14 @@ jobs:
             exit 0
           fi
           gh pr merge "$PR" --merge --delete-branch
+          if [ "$(gh pr view "$PR" --json state --jq .state)" = "MERGED" ]; then
+            echo "merged=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # A merge made with GITHUB_TOKEN does not trigger the deploy workflow's push event.
+      - name: Dispatch Pages deployment
+        if: steps.merge.outputs.merged == 'true' && github.event.pull_request.base.ref == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run deploy-pages.yml --ref main
